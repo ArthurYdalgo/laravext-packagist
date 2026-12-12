@@ -19,10 +19,8 @@ return [
     'router_is_case_sensitive' => env('LARAVEXT_ROUTER_IS_CASE_SENSITIVE', false),
 
     /**
-     * The driver to use for caching the routes, and also to cache data regarding URIs (such as conventions, root views, etc).
-     * 
-     * Do not use the 'array' driver, as it will not persist the data between requests, otherwise when caching the routes
-     * the conventions will not used.
+     * The driver to use for caching the routing tree parsed from the nexus directory. The conventions of each route are
+     * stored in the route itself, so they don't depend on this cache and are kept when the routes are cached.
      */
     'router_cache_driver' => env('LARAVEXT_ROUTER_CACHE_DRIVER', env('CACHE_DRIVER', 'file')),
 
@@ -158,6 +156,11 @@ return [
          * The URL where the server side rendering will be done.
          */
         'url' => env('LARAVEXT_JAVASCRIPT_SERVER_SIDE_RENDERING_URL', 'http://localhost:13714/render'),
+
+        /**
+         * The headers of the incoming request that are forwarded to the SSR server.
+         */
+        'forwarded_headers' => ['cookie', 'accept-language', 'user-agent'],
 
         // You may want to change this, if needed.
         // 'bundle' => env('LARAVEXT_JAVASCRIPT_SERVER_SIDE_RENDERING_BUNDLE', 'app.js'),

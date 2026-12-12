@@ -4,6 +4,8 @@ namespace Laravext;
 
 class Directive
 {
+    public const JSON_FLAGS = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP;
+
     /**
      * This declares a __laravext variable that contains informations about the page, such as props, shared props,
      * route/query parameters, etc.
@@ -16,7 +18,7 @@ class Directive
     {
         return '<script id="laravext-scripts">
             window.__laravext = {
-                page_data: {!! json_encode(isset($laravext_page_data) ? $laravext_page_data : []) !!}
+                page_data: {!! json_encode(isset($laravext_page_data) ? $laravext_page_data : [], \\Laravext\\Directive::JSON_FLAGS) !!}
             };
         </script>';
     }
@@ -77,48 +79,20 @@ class Directive
      */
     public static function strand($expression = '')
     {
-        $strand_id_length = config('laravext.strand_id_length', 64);
-
-        $component = '';
-
         if (!$expression) {
             return '';
         }
 
-        $args = explode(',', $expression);
-
-        eval('$component = ' . $args[0] . ';');
-
-        $strand_data = isset($args[1]) && $args[1] ? $args[1] : '[]';
-        
-        $id = str()->random($strand_id_length);
-
-        $template = '<section id="' . $id . '" section-type="laravext-strand-section" strand-component="' . $component . '" strand-data=\'{!! json_encode('. $strand_data .')!!}\'></section>';
-
-        return $template;
+        return "<?php echo \\Laravext\\Directive::strandOpeningTag({$expression}); ?></section>";
     }
 
     public static function startStrand($expression = '')
     {
-        $strand_id_length = config('laravext.strand_id_length', 64);
-
-        $component = '';
-
         if (!$expression) {
             return '';
         }
 
-        $args = explode(',', $expression);
-
-        eval('$component = ' . $args[0] . ';');
-
-        $strand_data = isset($args[1]) && $args[1] ? $args[1] : '[]';
-        
-        $id = str()->random($strand_id_length);
-
-        $template = '<section id="' . $id . '" section-type="laravext-strand-section" strand-component="' . $component . '" strand-data=\'{!! json_encode('. $strand_data .')!!}\'>';
-
-        return $template;
+        return "<?php echo \\Laravext\\Directive::strandOpeningTag({$expression}); ?>";
     }
 
     public static function endStrand($expression = '')
@@ -126,4 +100,18 @@ class Directive
         return '</section>';
     }
 
+    /**
+     * Builds the opening tag of a strand section at runtime, so the directive's arguments
+     * can be any PHP expression and the strand data is safely encoded inside the attribute.
+     */
+    public static function strandOpeningTag($component, $strand_data = [])
+    {
+        $strand_id_length = config('laravext.strand_id_length', 64);
+
+        $id = str()->random($strand_id_length);
+
+        $encoded_strand_data = json_encode($strand_data ?: [], self::JSON_FLAGS | JSON_THROW_ON_ERROR);
+
+        return '<section id="' . e($id) . '" section-type="laravext-strand-section" strand-component="' . e($component) . '" strand-data="' . e($encoded_strand_data) . '">';
+    }
 }

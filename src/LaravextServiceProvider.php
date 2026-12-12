@@ -45,7 +45,8 @@ class LaravextServiceProvider extends ServiceProvider
         // closure and recurse forever. `build()` instantiates the class directly,
         // bypassing the container's binding lookup, so it's safe even when the
         // configured class is ResponseFactory::class itself.
-        $this->app->singleton(ResponseFactory::class, function ($app) {
+        // Scoped, so Octane and queue workers get a fresh instance (props, shared props, etc) per request/job.
+        $this->app->scoped(ResponseFactory::class, function ($app) {
             $response_factory_class = config('laravext.response_factory', ResponseFactory::class);
 
             return $app->build($response_factory_class);
@@ -54,6 +55,12 @@ class LaravextServiceProvider extends ServiceProvider
         $this->registerBladeDirectives();
         $this->registerRequestMacro();
         $this->registerRouterMacro();
+
+        // Runs after the route files are loaded, so routes that replaced a nexus route for the same URI
+        // (e.g. a controller action) inherit its conventions, and they're kept when the routes are cached.
+        $this->app->booted(function ($app) {
+            LaravextRouter::attachConventionsToRoutes($app['router']->getRoutes());
+        });
     }
 
     protected function registerRequestMacro(): void
@@ -97,11 +104,9 @@ class LaravextServiceProvider extends ServiceProvider
             $is_custom_action = is_callable($page) || is_array($page) || (is_string($page) && class_exists($page));
 
             $action = $is_custom_action ? $page : function () use ($uri, $page, $root_view, $parameters) {
-                if (isset($parameters['merge_with_existing_route']) && ! boolval($parameters['merge_with_existing_route'])) {
-                    \Laravext\ResponseFactory::clearUriCache($uri);
-                }
+                $ignore_route_conventions = isset($parameters['merge_with_existing_route']) && ! boolval($parameters['merge_with_existing_route']);
 
-                return nexus($page)->rootView($root_view)->render();
+                return nexus($page)->rootView($root_view)->ignoreRouteConventions($ignore_route_conventions)->render();
             };
 
             $method = $custom_route_registration_method ?: 'match';

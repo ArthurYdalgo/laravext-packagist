@@ -2,7 +2,7 @@
 
 namespace Laravext\Localization;
 
-use Illuminate\Support\Facades\Cache;
+use Laravext\Router;
 
 class LocalizedRouteProxy
 {
@@ -20,33 +20,31 @@ class LocalizedRouteProxy
     }
 
     /**
-     * Seeds the initial Laravext page cache for all routes.
+     * Registers the nexus conventions on all routes.
      */
-    public function cacheData($driver, $content)
+    public function registerConventions($conventions)
     {
-        $this->updateCacheForRoute($this->base_route->uri(), $content, $driver);
+        Router::registerConventions($this->base_route, $conventions);
 
         foreach ($this->localized_routes as $route) {
-            $this->updateCacheForRoute($route->uri(), $content, $driver);
+            Router::registerConventions($route, $conventions);
         }
 
         return $this;
     }
 
     /**
-     * Intercepts ->name() to apply localized names and update the cache.
+     * Intercepts ->name() to apply localized names.
      */
     public function name($name)
     {
         $this->base_route->name($name);
-        $this->updateCacheForRoute($this->base_route->uri(), ['name' => $name]);
 
         foreach ($this->localized_routes as $locale => $route) {
             $localized_name = $this->localizer->generateRouteName($locale, $route->uri(), $name, $this->cache_content);
             
             if ($localized_name) {
                 $route->name($localized_name);
-                $this->updateCacheForRoute($route->uri(), ['name' => $localized_name]);
             }
         }
 
@@ -65,14 +63,5 @@ class LocalizedRouteProxy
         }
 
         return $this;
-    }
-
-    protected function updateCacheForRoute($uri, $merge_data, $driver = null)
-    {
-        $driver = $driver ?? config('laravext.router_cache_driver', 'file');
-        $cache_key = "laravext-uri:{$uri}-cache";
-        
-        $existing = Cache::store($driver)->get($cache_key) ?: [];
-        Cache::store($driver)->put($cache_key, array_merge($existing, $merge_data));
     }
 }

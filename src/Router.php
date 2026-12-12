@@ -7,10 +7,73 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use SplFileInfo;
 use Illuminate\Support\Str;
+use Illuminate\Routing\Route;
+use Illuminate\Routing\RouteCollectionInterface;
+use Laravext\Localization\LocalizedRouteProxy;
 
 class Router
 {
     public static $convention_extensions = ['jsx', 'tsx', 'js', 'ts', 'vue'];
+
+    /**
+     * The key of the route action where the conventions of a nexus route are stored. Storing them in the
+     * action keeps them in memory and inside the route cache, instead of in the application's cache.
+     */
+    public const ROUTE_ACTION_KEY = 'laravext';
+
+    /**
+     * The conventions registered in this process, keyed by route URI. Routes registered later for the
+     * same URI (e.g. a controller replacing a nexus route) inherit them through attachConventionsToRoutes().
+     */
+    protected static $uri_conventions = [];
+
+    /**
+     * Registers the conventions of a nexus route, both in the route's action and by URI.
+     */
+    public static function registerConventions(Route $route, array $conventions)
+    {
+        self::$uri_conventions[$route->uri()] = $conventions;
+
+        $route->setAction(array_merge($route->getAction(), [self::ROUTE_ACTION_KEY => $conventions]));
+    }
+
+    /**
+     * Returns the conventions registered for the given route or URI.
+     */
+    public static function conventionsFor($route_or_uri)
+    {
+        if ($route_or_uri instanceof Route) {
+            return $route_or_uri->getAction(self::ROUTE_ACTION_KEY) ?? self::$uri_conventions[$route_or_uri->uri()] ?? null;
+        }
+
+        if (!$route_or_uri) {
+            return null;
+        }
+
+        return self::$uri_conventions[$route_or_uri] ?? self::$uri_conventions[self::trimSurroundingSlashes($route_or_uri) ?: '/'] ?? null;
+    }
+
+    /**
+     * Copies the registered conventions into the action of every route of the same URI that doesn't have them,
+     * so routes that replaced a nexus route keep its conventions, including when the routes are cached.
+     */
+    public static function attachConventionsToRoutes(RouteCollectionInterface $routes)
+    {
+        // Nothing was registered in this process, e.g. when the routes are cached and already carry their conventions.
+        if (!self::$uri_conventions) {
+            return;
+        }
+
+        foreach ($routes->getRoutes() as $route) {
+            $conventions = self::$uri_conventions[$route->uri()] ?? null;
+
+            if ($conventions === null || $route->getAction(self::ROUTE_ACTION_KEY) !== null) {
+                continue;
+            }
+
+            $route->setAction(array_merge($route->getAction(), [self::ROUTE_ACTION_KEY => $conventions]));
+        }
+    }
 
     /**
      * Parses the directory and recursively parses the children directories to return a routing tree.
@@ -160,7 +223,6 @@ class Router
     public static function laravextNexusRoutes(&$router, $directory, $uri, $root_view = null, ...$parameters)
     {
         $router_route_name_is_enabled = config('laravext.router_route_naming_is_enabled', true);
-        $router_cache_driver = config('laravext.router_cache_driver', 'file');
 
         $page = $directory['conventions']['page'] ?? null;
 
@@ -204,12 +266,10 @@ class Router
                     ...$macro_parameters
                 );
 
-                // Apply initial cache across all generated routes
-                if (method_exists($route_proxy, 'cacheData')) {
-                    $route_proxy->cacheData($router_cache_driver, $cache_content);
+                if ($route_proxy instanceof LocalizedRouteProxy) {
+                    $route_proxy->registerConventions($cache_content);
                 } else {
-                    $cache_content['uri'] = $route_uri;
-                    Cache::store($router_cache_driver)->put("laravext-uri:{$route_uri}-cache", $cache_content);
+                    self::registerConventions($route_proxy, $cache_content);
                 }
 
                 // Apply route names (Proxy will dynamically cascade translated names)
@@ -244,8 +304,9 @@ class Router
     public static function generateRoutingTreeCacheKey($nexus_directory)
     {
         $version = self::version();
+        $directory_hash = md5(self::trimEndingSlash(self::replaceReverseSlashes($nexus_directory)));
 
-        return str("laravext-router-routing-tree")->when($version, function ($key, $version) {
+        return str("laravext-router-routing-tree:{$directory_hash}")->when($version, function ($key, $version) {
             return $key->append(":{$version}");
         })->toString();
     }

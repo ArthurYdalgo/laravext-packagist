@@ -8,16 +8,25 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Traits\Macroable;
+use Laravext\Ssr\SsrException;
 
 class ResponseFactory
 {
     use Macroable;
 
-    public $props;
+    public $props = [];
     public $root_view;
-    public $query_params;
-    public $route_params;
-    public $shared_props;
+    public $shared_props = [];
+
+    /**
+     * Values set here are merged over the ones read from the current request.
+     */
+    public $query_params = [];
+    public $route_params = [];
+
+    /**
+     * When null, these are read from the current request at render time.
+     */
     public $route_name;
     public $url;
     public $path;
@@ -25,43 +34,39 @@ class ResponseFactory
     // Page Conventions
     public $middleware, $layout, $error, $page, $server_skeleton;
 
-    public function __construct()
-    {
-        $this->props = [];
-        $this->shared_props = [];
-        $this->query_params = request()?->query();
-        $this->route_params = request()?->route()?->parameters();
-        $this->route_name = request()?->route()?->getName();
-        $this->url = request()?->url();
-        $this->path = request()?->path();
+    /**
+     * Whether the conventions registered for the current route should be ignored.
+     */
+    public $ignore_route_conventions = false;
 
-        if (!str($this->path)->startsWith('/')) {
-            $this->path = "/{$this->path}";
-        }
-    }
-
+    /**
+     * Returns the conventions (page, layout, middleware, error, server skeleton and root view)
+     * registered for the current route, or for the given URI.
+     */
     public static function getUriCache($uri = null)
     {
-        $uri = $uri ?? request()?->route()?->uri();
-        $router_cache_driver = config('laravext.router_cache_driver', 'file');
-
-        if (!$uri) {
-            return null;
-        }
-
-        return Cache::store($router_cache_driver)->get("laravext-uri:{$uri}-cache");
+        return Router::conventionsFor($uri ?? request()?->route());
     }
 
+    /**
+     * @deprecated Conventions are no longer stored in the cache. Use ignoreRouteConventions() instead.
+     */
     public static function clearUriCache($uri = null)
     {
         $uri = $uri ?? request()?->route()?->uri();
-        $router_cache_driver = config('laravext.router_cache_driver', 'file');
 
         if (!$uri) {
             return null;
         }
 
-        return Cache::store($router_cache_driver)->forget("laravext-uri:{$uri}-cache");
+        return Cache::store(config('laravext.router_cache_driver', 'file'))->forget("laravext-uri:{$uri}-cache");
+    }
+
+    public function ignoreRouteConventions($ignore = true)
+    {
+        $this->ignore_route_conventions = $ignore;
+
+        return $this;
     }
 
     public function nexus($page = null, $props = [])
@@ -184,7 +189,16 @@ class ResponseFactory
 
     public function page_data()
     {
-        $uri_cache = $this->getUriCache();
+        $request = request();
+        $route = $request?->route();
+
+        $uri_cache = $this->ignore_route_conventions ? [] : (static::getUriCache() ?? []);
+
+        $path = $this->path ?? $request?->path();
+
+        if (!str($path)->startsWith('/')) {
+            $path = "/{$path}";
+        }
 
         return [
             'nexus' => [
@@ -197,11 +211,11 @@ class ResponseFactory
             ],
             'root_view' => $this->root_view ?? $uri_cache['root_view'] ?? config('laravext.root_view'),
             'shared_props' => $this->shared_props,
-            'route_params' => $this->route_params,
-            'query_params' => $this->query_params,
-            'route_name' => $this->route_name,
-            'url' => $this->url,
-            'path' => $this->path,
+            'route_params' => array_merge($route?->parameters() ?? [], $this->route_params),
+            'query_params' => array_merge($request?->query() ?? [], $this->query_params),
+            'route_name' => $this->route_name ?? $route?->getName(),
+            'url' => $this->url ?? $request?->url(),
+            'path' => $path,
             'version' => Router::version(),
             'url_intended' => $this->withUrlIntended(),
         ];
@@ -225,6 +239,18 @@ class ResponseFactory
         }
 
         return true;
+    }
+
+    /**
+     * The headers of the incoming request that are forwarded to the SSR server.
+     */
+    protected function ssrHeaders($request)
+    {
+        $forwarded_headers = array_map('strtolower', config('laravext.ssr.forwarded_headers', ['cookie', 'accept-language', 'user-agent']));
+
+        return collect($request->headers->all())
+            ->only($forwarded_headers)
+            ->all();
     }
 
     public function render()
@@ -251,15 +277,21 @@ class ResponseFactory
             $rendered_view = $view->render();
 
             try {
-                return Http::withHeaders($request->headers->all())
+                $response = Http::withHeaders($this->ssrHeaders($request))
                     ->post(config("laravext.ssr.url", 'http://localhost:13714/render'), [
                         'html' => $rendered_view,
-                    ])->body();
+                    ]);
+
+                if ($response->successful()) {
+                    return $response->body();
+                }
+
+                report(new SsrException("Laravext SSR server responded with status {$response->status()}: {$response->body()}"));
             } catch (\Throwable $th) {
                 report($th);
-
-                return $rendered_view;
             }
+
+            return $rendered_view;
         }
 
         $request_laravext_root_view = $request->header('X-Laravext-Root-View');
@@ -281,7 +313,7 @@ class ResponseFactory
             ], headers: $headers);
         }
 
-        $path = $this->path;
+        $path = $laravext_page_data['path'];
         $query_params = $laravext_page_data['query_params'];
 
         if ($query_params) {

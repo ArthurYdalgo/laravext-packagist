@@ -51,7 +51,7 @@
         "Laravext\\LaravextServiceProvider"
       ],
       "aliases": {
-        "Laravext": "Laravext\\LaravextFacade"
+        "Laravext": "Laravext\\Laravext"
       }
     }
   }
