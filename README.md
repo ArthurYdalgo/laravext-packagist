@@ -18,6 +18,10 @@ Here are some useful links:
 - [Documentation](https://laravext.dev)
 - [Packagist](https://packagist.org/packages/arthurydalgo/laravext)
 - [Docs/NPM Packages Repo](https://github.com/ArthurYdalgo/laravext)
+- [React Starter Kit Repo](https://github.com/ArthurYdalgo/laravext-react-starter-kit)
+- [Vue Starter Kit Repo](https://github.com/ArthurYdalgo/laravext-vue-starter-kit)
+- [Laravext for Go Repo](https://github.com/ArthurYdalgo/laravext-go)
+- [Go React Starter Kit Repo](https://github.com/ArthurYdalgo/laravext-go-react-starter-kit)
 - [NPM @laravext/vue3](https://www.npmjs.com/package/@laravext/vue3)
 - [NPM @laravext/react](https://www.npmjs.com/package/@laravext/react)
 - [Youtube](https://www.youtube.com/@laravext)
@@ -30,3 +34,7 @@ The documentation is available at [laravext.dev](https://laravext.dev). It's a c
 ## Installation
 
 Because the installation process is a bit more complex than just running a `composer require` and a `npm install`, you must follow the [quickstart guide](https://laravext.dev/docs/quickstart) on how to install Laravext in your Laravel project. It's a bit long, but I hope it's clear enough.
+
+## Laravext for Go
+
+There's also a port of this package for [Laravel for Go](https://github.com/laravel/go): [laravext-go](https://github.com/ArthurYdalgo/laravext-go). It follows the same nexus conventions and sends the same JSON, so `@laravext/react` and `@laravext/vue3` work unchanged. If you want to see it in action, check the [Go React Starter Kit](https://github.com/ArthurYdalgo/laravext-go-react-starter-kit), the Go counterpart of the [React Starter Kit](https://github.com/ArthurYdalgo/laravext-react-starter-kit).
